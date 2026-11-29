@@ -170,6 +170,13 @@ export function nameKey(name: string): string {
     .toLowerCase();
 }
 
+/** A Loyverse option value like «صغير / Small» matches «صغير», «Small» or the whole text. */
+export function optionMatches(value: string | null | undefined, want: string): boolean {
+  if (!value) return false;
+  const key = nameKey(want);
+  return nameKey(value) === key || value.split("/").some((part) => nameKey(part) === key);
+}
+
 export interface Catalog {
   storeId: string;
   paymentTypeId: string;
@@ -182,9 +189,8 @@ export function findVariant(catalog: Catalog, nameAr: string, optionNameAr: stri
   const item = catalog.byName.get(nameKey(nameAr));
   if (!item || item.variants.length === 0) return null;
   if (optionNameAr) {
-    const want = nameKey(optionNameAr);
     const hit = item.variants.find((v) =>
-      [v.option1_value, v.option2_value, v.option3_value].some((o) => o && nameKey(o) === want),
+      [v.option1_value, v.option2_value, v.option3_value].some((o) => optionMatches(o, optionNameAr)),
     );
     if (hit) return hit.variant_id;
     // The option may be its own Loyverse item, e.g. "V60 إثيوبي".
@@ -386,7 +392,7 @@ export async function checkLoyverse(
           ownVariant:
             !!item &&
             item.variants.some((v) =>
-              [v.option1_value, v.option2_value, v.option3_value].some((x) => x && nameKey(x) === nameKey(o.nameAr)),
+              [v.option1_value, v.option2_value, v.option3_value].some((x) => optionMatches(x, o.nameAr)),
             ),
         })),
       };

@@ -5,6 +5,7 @@ import {
   LoyverseClient,
   loyverseSettings,
   nameKey,
+  optionMatches,
   pushOrderToLoyverse,
   resetLoyverseCache,
   type Catalog,
@@ -100,6 +101,12 @@ describe("Loyverse receipt", () => {
   it("matches names loosely (hamza, taa marbuta, spaces, diacritics)", () => {
     expect(nameKey("  قَهوة   مقطّرة ")).toBe(nameKey("قهوه مقطره"));
     expect(nameKey("إسبريسو")).toBe(nameKey("اسبريسو"));
+  });
+
+  it("matches a bilingual option value like «صغير / Small»", () => {
+    expect(optionMatches("صغير / Small", "صغير")).toBe(true);
+    expect(optionMatches("صغير / Small", "small")).toBe(true);
+    expect(optionMatches("صغير / Small", "كبير")).toBe(false);
   });
 
   it("maps items and options to variants, with exact totals and the app payment type", () => {
