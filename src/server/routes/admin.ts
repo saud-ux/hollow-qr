@@ -240,7 +240,8 @@ export const adminRoutes = new Hono<HonoEnv>()
     try {
       return c.json({ enabled: true, ok: true, ...(await checkLoyverse(settings, menu)) });
     } catch (err) {
-      const error = err instanceof LoyverseError ? err.message : "LOYVERSE_CHECK_FAILED";
+      const error = err instanceof LoyverseError ? err.message : `LOYVERSE_CHECK_FAILED: ${err instanceof Error ? err.message : "unknown"}`;
+      c.get("deps").logger.error("loyverse.check_failed", { error });
       return c.json({ enabled: true, ok: false, error });
     }
   })

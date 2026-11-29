@@ -186,6 +186,7 @@ describe("Loyverse sending", () => {
   it("is off without a token", () => {
     expect(loyverseSettings({})).toBeNull();
     expect(loyverseSettings({ LOYVERSE_ACCESS_TOKEN: "t" })?.paymentTypeName).toBe("تطبيق");
+    expect(loyverseSettings({ LOYVERSE_ACCESS_TOKEN: "\u200f ab12 cd\n" })?.token).toBe("ab12cd");
   });
 
   it("finds the store and payment type by name and posts one receipt", async () => {

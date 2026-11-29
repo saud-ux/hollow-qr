@@ -52,7 +52,15 @@ export function LoyversePanel() {
       </button>
       {error && <Alert tone="error">{error}</Alert>}
       {result && !result.enabled && <Alert tone="error">الربط مو مفعّل: رمز الوصول LOYVERSE_ACCESS_TOKEN مو مضاف في Cloudflare.</Alert>}
-      {result?.enabled && result.ok === false && <Alert tone="error">{ERRORS[code] ?? `خطأ من Loyverse: ${result.error}`}</Alert>}
+      {result?.enabled && result.ok === false && (
+        <Alert tone="error">
+          {ERRORS[code] ?? "خطأ من Loyverse."}
+          <br />
+          <span className="muted small" dir="ltr">
+            {result.error}
+          </span>
+        </Alert>
+      )}
       {result?.ok && (
         <>
           {result.unmatchedCount === 0 ? (
