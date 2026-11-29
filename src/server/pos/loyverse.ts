@@ -29,7 +29,9 @@ export interface LoyverseSettings {
 }
 
 export function loyverseSettings(env: Bindings | undefined): LoyverseSettings | null {
-  const token = env?.LOYVERSE_ACCESS_TOKEN?.trim();
+  // A token copied on a phone can carry spaces or invisible direction marks,
+  // which make the Authorization header invalid: keep printable ASCII only.
+  const token = env?.LOYVERSE_ACCESS_TOKEN?.replace(/[^\x21-\x7E]/g, "");
   if (!token) return null;
   const opt = (v: string | undefined) => v?.trim() || null;
   return {
@@ -101,7 +103,8 @@ export class LoyverseError extends Error {
 export class LoyverseClient {
   constructor(
     private readonly token: string,
-    private readonly transport: typeof fetch = fetch,
+    // Wrapped: on Workers, fetch called as a method of another object throws «Illegal invocation».
+    private readonly transport: typeof fetch = (input, init) => fetch(input, init),
   ) {}
 
   private async request<T>(path: string, body?: unknown): Promise<T> {
@@ -116,9 +119,10 @@ export class LoyverseClient {
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(15000),
       });
-    } catch {
+    } catch (err) {
       // No answer: a POST may or may not have landed, so it is not retried.
-      throw new LoyverseError("LOYVERSE_UNREACHABLE", null, body === undefined);
+      const why = err instanceof Error ? `${err.name}: ${err.message}`.slice(0, 200) : "unknown";
+      throw new LoyverseError(`LOYVERSE_UNREACHABLE: ${why}`, null, body === undefined);
     }
     if (!response.ok) {
       let detail = "";
