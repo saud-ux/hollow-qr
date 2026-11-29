@@ -7,7 +7,8 @@ When staff mark an app order **مكتمل** on the order board, the Worker sends
 1. **Integrations → Access tokens**: create a token (no expiry).
 2. **Settings → Payment types**: add a type named **تطبيق** (type "Other").
 3. **Items**: give each item the same name it has in the app. Matching ignores diacritics, hamza forms (أ/إ/ا), ة/ه, ى/ي and extra spaces. An item with origins (e.g. إثيوبي) matches a Loyverse variant with that option value, or an item named "<item> <origin>". Otherwise the origin goes in the line note.
-4. Add an item named **طلب تطبيق** with a variable price. It carries the delivery fee and any app item without a match, with the real name in the line note. Without it, an order with an unmatched item is **not sent** (logged as `loyverse.unmatched`) rather than sent with a wrong total.
+4. The delivery fee goes on the till's **توصيل** item when there is one.
+5. Add an item named **طلب تطبيق** with a variable price. It carries the delivery fee and any app item without a match, with the real name in the line note. Without it, an order with an unmatched item is **not sent** (logged as `loyverse.unmatched`) rather than sent with a wrong total.
 
 ## Setup (Cloudflare)
 

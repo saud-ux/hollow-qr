@@ -13,6 +13,7 @@ import type { Bindings } from "../platform";
 const API = "https://api.loyverse.com/v1.0";
 export const DEFAULT_PAYMENT_TYPE_NAME = "تطبيق";
 export const DEFAULT_FALLBACK_ITEM_NAME = "طلب تطبيق";
+export const DEFAULT_DELIVERY_ITEM_NAME = "توصيل";
 const CATALOG_TTL_MS = 5 * 60 * 1000;
 const MAX_PAGES = 20;
 
@@ -23,6 +24,8 @@ export interface LoyverseSettings {
   /** In-app balance (wallet) part of an order; same type as the rest when null. */
   walletPaymentTypeName: string | null;
   fallbackItemName: string;
+  /** The till's own delivery item, when there is one; else the fallback item. */
+  deliveryItemName: string;
 }
 
 export function loyverseSettings(env: Bindings | undefined): LoyverseSettings | null {
@@ -35,6 +38,7 @@ export function loyverseSettings(env: Bindings | undefined): LoyverseSettings | 
     paymentTypeName: opt(env?.LOYVERSE_PAYMENT_TYPE_NAME) ?? DEFAULT_PAYMENT_TYPE_NAME,
     walletPaymentTypeName: opt(env?.LOYVERSE_WALLET_PAYMENT_TYPE_NAME),
     fallbackItemName: opt(env?.LOYVERSE_FALLBACK_ITEM_NAME) ?? DEFAULT_FALLBACK_ITEM_NAME,
+    deliveryItemName: opt(env?.LOYVERSE_DELIVERY_ITEM_NAME) ?? DEFAULT_DELIVERY_ITEM_NAME,
   };
 }
 
@@ -182,6 +186,7 @@ export interface Catalog {
   paymentTypeId: string;
   walletPaymentTypeId: string;
   fallbackVariantId: string | null;
+  deliveryVariantId?: string | null;
   byName: Map<string, LoyverseItem>;
 }
 
@@ -220,7 +225,8 @@ export async function loadCatalog(client: LoyverseClient, s: LoyverseSettings): 
     if (key && !byName.has(key)) byName.set(key, item);
   }
   const fallbackVariantId = byName.get(nameKey(s.fallbackItemName))?.variants[0]?.variant_id ?? null;
-  return { storeId, paymentTypeId, walletPaymentTypeId, fallbackVariantId, byName };
+  const deliveryVariantId = byName.get(nameKey(s.deliveryItemName))?.variants[0]?.variant_id ?? null;
+  return { storeId, paymentTypeId, walletPaymentTypeId, fallbackVariantId, deliveryVariantId, byName };
 }
 
 let cached: { token: string; at: number; catalog: Catalog } | null = null;
@@ -272,8 +278,10 @@ export function buildReceipt(order: Order, catalog: Catalog, opts: { source?: st
     for (let i = 0; i < line.quantity; i++) units.push({ variantId, priceHalalas: line.unitPriceHalalas, note });
   }
   if (order.deliveryFeeHalalas > 0) {
-    if (catalog.fallbackVariantId) {
-      units.push({ variantId: catalog.fallbackVariantId, priceHalalas: order.deliveryFeeHalalas, note: "رسوم التوصيل" });
+    const deliveryVariant = catalog.deliveryVariantId ?? catalog.fallbackVariantId;
+    if (deliveryVariant) {
+      const note = catalog.deliveryVariantId ? undefined : "رسوم التوصيل";
+      units.push({ variantId: deliveryVariant, priceHalalas: order.deliveryFeeHalalas, note });
     } else {
       unmatched.push("رسوم التوصيل");
     }
@@ -402,6 +410,7 @@ export async function checkLoyverse(
     paymentTypeFound: true,
     fallbackItemFound: catalog.fallbackVariantId !== null,
     fallbackItemName: settings.fallbackItemName,
+    deliveryItemFound: Boolean(catalog.deliveryVariantId),
     items: rows,
     unmatchedCount: rows.filter((r) => !r.matched).length,
   };

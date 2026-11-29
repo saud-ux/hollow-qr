@@ -34,6 +34,8 @@ export interface Bindings {
   LOYVERSE_PAYMENT_TYPE_NAME?: string;
   LOYVERSE_WALLET_PAYMENT_TYPE_NAME?: string;
   LOYVERSE_FALLBACK_ITEM_NAME?: string;
+  /** Optional: the till's delivery item (default «توصيل»). */
+  LOYVERSE_DELIVERY_ITEM_NAME?: string;
   // --- vars ---------------------------------------------------------------
   APP_ENV?: string;
   APP_URL?: string;

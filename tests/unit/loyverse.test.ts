@@ -142,6 +142,13 @@ describe("Loyverse receipt", () => {
     expect(paid(r.body)).toBe(3000);
   });
 
+  it("uses the till's own «توصيل» item for the delivery fee when there is one", () => {
+    const c = { ...catalog(), deliveryVariantId: "v-delivery" };
+    const r = buildReceipt(order([line("لاتيه", 1400)], { deliveryFeeHalalas: 1000, fulfillment: "delivery" }), c);
+    if (!r.ok) throw new Error("unmatched");
+    expect(r.body.line_items).toContainEqual({ variant_id: "v-delivery", quantity: 1, price: 10 });
+  });
+
   it("refuses rather than send a wrong total when an item can't be placed", () => {
     expect(buildReceipt(order([line("ماتشا", 2000)]), catalog(false))).toEqual({ ok: false, unmatched: ["ماتشا"] });
   });

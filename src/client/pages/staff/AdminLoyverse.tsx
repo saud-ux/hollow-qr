@@ -8,6 +8,7 @@ interface CheckResult {
   error?: string;
   fallbackItemFound?: boolean;
   fallbackItemName?: string;
+  deliveryItemFound?: boolean;
   unmatchedCount?: number;
   items?: { name: string; matched: boolean; options: { name: string; ownVariant: boolean }[] }[];
 }
@@ -64,7 +65,7 @@ export function LoyversePanel() {
                 : `أنشئ صنف «${result.fallbackItemName}» بسعر متغيّر في Loyverse، أو وحّد الأسماء، وإلا الطلب ما يوصل.`}
             </Alert>
           )}
-          {!result.fallbackItemFound && result.unmatchedCount === 0 && (
+          {!result.fallbackItemFound && !result.deliveryItemFound && result.unmatchedCount === 0 && (
             <p className="muted small">رسوم التوصيل تحتاج صنف «{result.fallbackItemName}» بسعر متغيّر في Loyverse.</p>
           )}
           <ul>
