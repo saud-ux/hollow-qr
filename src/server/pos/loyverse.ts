@@ -399,6 +399,10 @@ export async function checkLoyverse(
       return {
         name: m.nameAr,
         matched: Boolean(item),
+        // What Loyverse holds for this item, to compare when an option does not match.
+        loyverseVariants: (item?.variants ?? [])
+          .map((v) => [v.option1_value, v.option2_value, v.option3_value].filter(Boolean).join(" / "))
+          .filter(Boolean),
         options: m.options.map((o) => ({
           name: o.nameAr,
           ownVariant:

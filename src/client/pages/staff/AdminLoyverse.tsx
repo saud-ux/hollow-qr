@@ -10,7 +10,7 @@ interface CheckResult {
   fallbackItemName?: string;
   deliveryItemFound?: boolean;
   unmatchedCount?: number;
-  items?: { name: string; matched: boolean; options: { name: string; ownVariant: boolean }[] }[];
+  items?: { name: string; matched: boolean; loyverseVariants?: string[]; options: { name: string; ownVariant: boolean }[] }[];
 }
 
 const ERRORS: Record<string, string> = {
@@ -84,6 +84,11 @@ export function LoyversePanel() {
                   <span className="muted small">
                     {" "}— {item.options.map((o) => `${o.name}${o.ownVariant ? "" : " (في الملاحظة)"}`).join("، ")}
                   </span>
+                )}
+                {item.matched && item.options.some((o) => !o.ownVariant) && (
+                  <div className="muted small">
+                    في Loyverse: {item.loyverseVariants?.length ? item.loyverseVariants.join("، ") : "ما فيه متغيرات"}
+                  </div>
                 )}
               </li>
             ))}
