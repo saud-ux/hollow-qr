@@ -31,7 +31,7 @@ Then open **المبيعات والإحصاءات → ربط الكاشير → 
 Items with **تعقب المخزون** (Track stock) on in Loyverse take their count from the till. The count is changed in Loyverse only: the app shows it on the stock page with «من الكاشير» and refuses edits (`STOCK_FROM_LOYVERSE`).
 
 - What the app sells from = the till's balance − what app orders hold that the till doesn't know yet: open orders, and completed orders whose receipt isn't confirmed in Loyverse yet (for at most 15 minutes). Negative balances count as 0, fractions round down, the cap is 9999.
-- Matching is by name, like receipts. Phase 1 covers items **without** origins, linked to a Loyverse item with exactly one variant. Items with origins stay as they are (see `docs/LOYVERSE_INVENTORY_PLAN.md`, phase 2).
+- Matching is by name, like receipts. Phase 1 covers items **without** origins. When the Loyverse item has several variants (e.g. «وافل بيكان» / «وافل تمر»), the app item takes the variant whose value is its name, or a whole word of it; when none or several fit, it isn't linked. Receipts use the same variant. Items with origins stay as they are (see `docs/LOYVERSE_INVENTORY_PLAN.md`, phase 2).
 - Switching tracking off in Loyverse puts the item back to «بدون عدد» in the app.
 - Updates: right after a receipt lands, on Loyverse's `inventory_levels.update` webhook, every 5 minutes from the cron, and from **ربط الكاشير → مزامنة المخزون الآن**.
 - A Loyverse answer in an unexpected shape changes nothing (`LOYVERSE_BAD_INVENTORY`). A tracked item with no balance in the store is left as it was.
