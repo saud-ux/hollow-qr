@@ -19,6 +19,7 @@ import type {
   SalesReport,
   ServiceReport,
   ShopSettings,
+  StockSource,
 } from "../../shared/ordering";
 import type { AppRole, LoyaltyAction, MembershipStatus, PlaceKind, SavedPlace } from "../../shared/types";
 import type { CarDetails, SavedCar } from "../../shared/cars";
@@ -210,10 +211,23 @@ export interface MenuItemRow {
   isBestSeller: boolean;
   /** How many are left, taken by each order; null when the item isn't counted. */
   stockQuantity: number | null;
+  /** "loyverse": the count follows the till's balance (read-only in the app). */
+  stockSource: StockSource;
+  /** The till's own balance for that item (may be negative or fractional). */
+  loyverseInStock: number | null;
+  loyverseSyncedAt: string | null;
 }
 
 /** What the admin menu editor sends; the stock count is set on its own. */
-export type MenuItemInput = Omit<MenuItemRow, "id" | "imagePath" | "stockQuantity">;
+export type MenuItemInput = Omit<MenuItemRow, "id" | "imagePath" | "stockQuantity" | "stockSource" | "loyverseInStock" | "loyverseSyncedAt">;
+
+/** One item's balance from the Loyverse till; tracked = false puts it back to manual counting. */
+export interface LoyverseStockLevel {
+  menuItemId: string;
+  variantId: string | null;
+  inStock: number | null;
+  tracked: boolean;
+}
 
 export interface PlaceOrderParams {
   couponCode?: string;
@@ -332,6 +346,10 @@ export interface Repository {
    * ("kept"). Null: no such item. Deleted items leave every menu list.
    */
   deleteMenuItem(id: string): Promise<"deleted" | "kept" | null>;
+  /** Sets counts from the till: balance minus what open (or not yet sent) app orders hold. */
+  applyLoyverseStock(levels: LoyverseStockLevel[], holdMinutes?: number): Promise<{ updated: number; released: number }>;
+  /** The order's receipt is in Loyverse: it no longer holds stock. */
+  markOrderSentToLoyverse(orderId: string, receiptNumber: string): Promise<void>;
   /** Stores an image in the public menu bucket. */
   uploadMenuImage(path: string, bytes: Uint8Array, contentType: string): Promise<void>;
   deleteMenuImage(path: string): Promise<void>;

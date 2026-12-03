@@ -199,6 +199,14 @@ describe("Loyverse sending", () => {
     expect(posts[0]!.body).toMatchObject({ store_id: "store", payments: [{ payment_type_id: "pt-app", money_amount: 14 }] });
   });
 
+  it("reports the receipt once it lands, and a failing follow-up does not fail the send", async () => {
+    const settings = loyverseSettings({ LOYVERSE_ACCESS_TOKEN: "t" })!;
+    const onSent = vi.fn(() => Promise.reject(new Error("db down")));
+    const r = await pushOrderToLoyverse({ logger, settings, client: new LoyverseClient("t", transport().fn), onSent }, order([line("لاتيه", 1400)]));
+    expect(r).toEqual({ ok: true, receiptNumber: "1-1001" });
+    expect(onSent).toHaveBeenCalledWith("1-1001");
+  });
+
   it("does not send orders that aren't completed, and does not retry a rejected receipt", async () => {
     const t = transport(400);
     const settings = loyverseSettings({ LOYVERSE_ACCESS_TOKEN: "t" })!;

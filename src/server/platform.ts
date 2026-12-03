@@ -36,6 +36,8 @@ export interface Bindings {
   LOYVERSE_FALLBACK_ITEM_NAME?: string;
   /** Optional: the till's delivery item (default «توصيل»). */
   LOYVERSE_DELIVERY_ITEM_NAME?: string;
+  /** Secret path part of the stock webhook URL Loyverse calls; unset = no webhook (the 5-minute sync still runs). */
+  LOYVERSE_WEBHOOK_SECRET?: string;
   // --- vars ---------------------------------------------------------------
   APP_ENV?: string;
   APP_URL?: string;

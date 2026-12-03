@@ -8,6 +8,7 @@ import { rateLimit, requireRole, requireUser } from "../http/middleware";
 import { parseJsonBody, parseWith } from "../http/validation";
 import { notifyOrderStatus } from "../push/order-notifications";
 import { loyverseSettings, pushOrderToLoyverse } from "../pos/loyverse";
+import { syncLoyverseStock } from "../pos/loyverse-stock";
 import { throwOrderError, toMenuItem } from "./orders";
 
 const uuid = z.uuid();
@@ -60,7 +61,14 @@ export const staffOrderRoutes = new Hono<HonoEnv>()
     runInBackground(c, notifyOrderStatus({ repo, appPush, webPush, logger }, order));
     // Paid at the counter: the sale goes to the Loyverse till as a receipt.
     const loyverse = body.status === "completed" ? loyverseSettings(c.env) : null;
-    if (loyverse) runInBackground(c, pushOrderToLoyverse({ logger, settings: loyverse }, order));
+    if (loyverse) {
+      // Once the till has the receipt it has taken the items off: stop holding them here.
+      const onSent = async (receiptNumber: string) => {
+        await repo.markOrderSentToLoyverse(order.id, receiptNumber);
+        await syncLoyverseStock({ repo, logger, settings: loyverse });
+      };
+      runInBackground(c, pushOrderToLoyverse({ logger, settings: loyverse, onSent }, order));
+    }
     return c.json({ order });
   })
 
@@ -79,6 +87,8 @@ export const staffOrderRoutes = new Hono<HonoEnv>()
     const repo = repoOf(c);
     const item = await repo.getMenuItem(id);
     if (!item || item.isArchived) throw new ApiError(404, "NOT_FOUND");
+    // The till's count wins: it is changed in Loyverse, and the next sync would undo it here.
+    if (item.stockSource === "loyverse") throw new ApiError(409, "STOCK_FROM_LOYVERSE");
     const row = await repo.updateMenuItem(id, { stockQuantity: quantity });
     if (!row) throw new ApiError(404, "NOT_FOUND");
     c.get("deps").logger.info("menu.stock", { itemId: id, quantity, actor: c.get("user").id });

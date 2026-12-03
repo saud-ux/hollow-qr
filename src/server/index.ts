@@ -18,6 +18,8 @@ import { ApnsTokenSender, DisabledAppPushSender, MockAppPushSender, type AppPush
 import { DisabledWebPushSender, generateVapidKeys, MockWebPushSender, VapidWebPushSender, type VapidKeys, type WebPushSender } from "./push/web-push";
 import { runDailySummary } from "./push/daily-summary";
 import { runScheduledBroadcasts } from "./push/scheduled-broadcasts";
+import { loyverseSettings } from "./pos/loyverse";
+import { syncLoyverseStock } from "./pos/loyverse-stock";
 import type { Bindings, ExecutionContextLike } from "./platform";
 import { DisabledPushNotifier, MockPushNotifier, MtlsApnsNotifier, type WalletPushNotifier } from "./wallet/apns";
 import { WalletService, WebCryptoPassGenerator } from "./wallet/service";
@@ -123,6 +125,11 @@ export default {
     const { repo, appPush, webPush } = deps;
     if (!repo) return;
     if (event.cron === EVERY_MINUTE) {
+      // Every 5 minutes: re-read the till's stock, in case a webhook was missed.
+      const loyverse = loyverseSettings(env);
+      if (loyverse && new Date().getUTCMinutes() % 5 === 0) {
+        ctx.waitUntil(syncLoyverseStock({ repo, logger, settings: loyverse }));
+      }
       ctx.waitUntil(
         runScheduledBroadcasts({ repo, appPush, webPush, logger }, new Date()).catch((err: unknown) => {
           logger.error("broadcast.scheduled_failed", { error: err instanceof Error ? err.message : "unknown" });

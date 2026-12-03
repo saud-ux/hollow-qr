@@ -4,6 +4,7 @@ import { MENU_IMAGE_BUCKET, isDiscountLive } from "../../shared/ordering";
 import type { SavedPlace } from "../../shared/types";
 import type { CarDetails, SavedCar } from "../../shared/cars";
 import {
+  loyverseLevelsJson,
   mapAccount,
   mapBroadcast,
   mapMenuItem,
@@ -39,6 +40,7 @@ import type {
   DeleteAccountResult,
   ListOrdersParams,
   OrderHistoryParams,
+  LoyverseStockLevel,
   MenuItemInput,
   MenuItemRow,
   OrderRpcResult,
@@ -67,7 +69,7 @@ type DbError = { message: string; code?: string } | null;
 type DbResult = { data: unknown; error: DbError; count?: number | null };
 
 const MENU_SELECT =
-  "id, name_ar, name_en, description_ar, category, price_halalas, image_path, is_available, is_archived, sort_order, option_label, options, calories, description_en, option_label_en, is_best_seller, stock_quantity";
+  "id, name_ar, name_en, description_ar, category, price_halalas, image_path, is_available, is_archived, sort_order, option_label, options, calories, description_en, option_label_en, is_best_seller, stock_quantity, stock_source, loyverse_in_stock, loyverse_synced_at";
 const SETTINGS_SELECT =
   "ordering_paused, pickup_enabled, curbside_enabled, delivery_enabled, delivery_fee_halalas, delivery_min_order_halalas, weekly_hours";
 
@@ -285,6 +287,19 @@ export class SupabaseRepository implements Repository {
     const { data, error } = (await this.db.from("menu_items").select(MENU_SELECT).eq("id", id).maybeSingle()) as DbResult;
     if (error) throw new RepositoryError("getMenuItem", error);
     return data ? mapMenuItem(data as Raw) : null;
+  }
+
+  async applyLoyverseStock(levels: LoyverseStockLevel[], holdMinutes = 15): Promise<{ updated: number; released: number }> {
+    const data = (await this.rpc("apply_loyverse_stock", { p_levels: loyverseLevelsJson(levels), p_hold_minutes: holdMinutes })) as Raw;
+    return { updated: Number(data?.updated ?? 0), released: Number(data?.released ?? 0) };
+  }
+
+  async markOrderSentToLoyverse(orderId: string, receiptNumber: string): Promise<void> {
+    const { error } = (await this.db
+      .from("orders")
+      .update({ loyverse_receipt_number: receiptNumber.slice(0, 64), loyverse_sent_at: new Date().toISOString() })
+      .eq("id", orderId)) as DbResult;
+    if (error) throw new RepositoryError("markOrderSentToLoyverse", error);
   }
 
   async createMenuItem(input: MenuItemInput): Promise<MenuItemRow> {

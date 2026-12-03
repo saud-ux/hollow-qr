@@ -59,6 +59,8 @@ export function toMenuItem(config: Pick<AppConfig, "supabaseUrl">, row: MenuItem
     calories: row.calories,
     isBestSeller: row.isBestSeller,
     stockQuantity: row.stockQuantity,
+    stockSource: row.stockSource,
+    stockSyncedAt: row.loyverseSyncedAt,
     discountPercent: null,
     salePriceHalalas: null,
   };

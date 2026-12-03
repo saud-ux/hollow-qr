@@ -8616,3 +8616,14 @@ html.staff-ui[data-theme="dark"] .sound-gate small {
   flex: 1;
   justify-items: start;
 }
+
+/* ---------- Till (Loyverse) stock ---------- */
+.loyverse-stock {
+  display: grid;
+  gap: 10px;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid #ece3d3;
+}
+.loyverse-stock h3 { margin: 0; }
+.stock-count--till .stock-count__value { cursor: default; }

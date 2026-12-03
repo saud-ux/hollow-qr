@@ -1,6 +1,6 @@
 # خطة ربط مخزون لويفرس بتطبيق هولو
 
-> **حالة الملف:** خطة جاهزة للتنفيذ. لم يُكتب أي كود بعد.
+> **حالة الملف:** المرحلة الأولى مبرمجة ومختبرة (٣ ديسمبر ٢٠٢٦)، ولم تُنشر بعد. المرحلة الثانية لم تبدأ.
 > **تاريخ الكتابة:** ٣ ديسمبر ٢٠٢٦
 > **الفرع:**
 > `claude/clever-goldberg-he84kl`
@@ -217,7 +217,7 @@ Run workflow
 
 | المرحلة | ماذا تشمل | الحالة |
 |---|---|---|
-| **الأولى** | الأصناف بدون محاصيل: قراءة الرصيد، الحجز، الإشعار الفوري، المزامنة كل ٥ دقائق، صفحة المخزون للعرض، صفحة فحص الربط | لم تبدأ |
+| **الأولى** | الأصناف بدون محاصيل: قراءة الرصيد، الحجز، الإشعار الفوري، المزامنة كل ٥ دقائق، صفحة المخزون للعرض، صفحة فحص الربط | مبرمجة ومختبرة، بانتظار النشر |
 | **الثانية** | المحاصيل: رصيد مستقل لكل محصول | لم تبدأ |
 
 لا تبدأ المرحلة الثانية قبل أن تعمل الأولى في المحل يومين على الأقل بدون مشاكل.
@@ -450,6 +450,23 @@ Then `pnpm check`. Optionally run the app (`pnpm dev`) and check the stock page 
 5. Owner follows part 4-B steps 9–12.
 6. Update `docs/LOYVERSE.md` with a «المخزون» section and tick the checklist in part 8.
 
+### 6.5 What was built in phase 1 (2026-12-03)
+
+Implemented as specified in 6.3, with these details/deviations — read this before changing anything:
+
+- Migration `supabase/migrations/20261203000000_loyverse_stock.sql` (not yet applied to production). Function `apply_loyverse_stock(jsonb, int)` uses `set search_path = ''` like the other functions, locks each item row in id order, and skips deleted rows. Grants: service_role only.
+- `src/server/pos/loyverse.ts`: `track_stock` on items; `LoyverseClient.inventory(storeId, variantIds)` (batches of 50 ids, pages by cursor, keeps only the shop's store, **throws `LOYVERSE_BAD_INVENTORY` if `inventory_levels` is missing** so a changed API never zeroes the menu); `webhooks()`, `createWebhook()`; `stockLinks()`; `catalogFor` exported; `pushOrderToLoyverse` takes `onSent(receiptNumber)`; `checkLoyverse` rows now carry `id` and `stockTracked`.
+- `src/server/pos/loyverse-stock.ts` (new): `syncLoyverseStock` (single-flight per isolate, never throws), `ensureStockWebhook`, `stockWebhookUrl`, `sameSecret`. **A tracked item with no balance returned is skipped, not zeroed** (`missing` in the result).
+- `src/server/routes/integrations.ts` (new): `POST /api/integrations/loyverse/stock/:secret`, 404 unless the secret and the token are set and match; body ignored; 1 MB body limit for `/api/integrations/*` in `app.ts`.
+- `src/server/routes/admin.ts`: `GET /loyverse/check` adds `stockFromTill`, `tillInStock`, `appStock`, `stockSyncedAt`, `webhookSecretSet`; new `POST /loyverse/stock-sync` and `POST /loyverse/webhook`.
+- `src/server/routes/staff-orders.ts`: completion → receipt → `markOrderSentToLoyverse` + sync; `POST /menu/:id/stock` → 409 `STOCK_FROM_LOYVERSE` for till items.
+- `src/server/index.ts`: sync inside the every-minute cron when `getUTCMinutes() % 5 === 0`.
+- Shared `MenuItem` gained `stockSource` and `stockSyncedAt`; `MenuItemRow` gained `stockSource`, `loyverseInStock`, `loyverseSyncedAt`.
+- Client: `StockCount.tsx` shows a read-only `TillCount` for till items; `AdminLoyverse.tsx` shows till vs app stock per item and the two buttons.
+- Tests: `tests/integration/loyverse-stock.test.ts` (the part-3 scenario table, 15-minute hold, negative/fraction/cap, staff 409, flip back to manual, grants, webhook route) and `tests/unit/loyverse-stock.test.ts`; one case added to `tests/unit/loyverse.test.ts`.
+- **Still unverified:** the Loyverse API facts in 6.2 (docs host unreachable from that session). The code is defensive (bad shapes change nothing), but check the first real sync's result in «ربط الكاشير» and the `loyverse.stock_synced` / `loyverse.stock_failed` logs.
+- The UI was not opened in a browser in that session; check the stock page and the till panel on a phone after deploy.
+
 ### 6.4 Phase 2 — options (coffee origins)
 
 Only after phase 1 has run cleanly in the shop.
@@ -493,22 +510,22 @@ claude.ai/code
 > عند انتهائها، واكتب التاريخ واسم الحساب أو الجلسة.
 
 **صاحب المحل: إعداد لويفرس**
-- [ ] تفعيل تتبع المخزون للأصناف المعدودة
-- [ ] إدخال الكميات الحالية
+- [x] تفعيل تتبع المخزون للأصناف المعدودة (صاحب المحل، ٣ ديسمبر)
+- [x] إدخال الكميات الحالية (صاحب المحل، ٣ ديسمبر)
 - [ ] مطابقة الأسماء مع المنيو
-- [ ] التأكد أن خانة الرصيد متاحة في باقة لويفرس الحالية
+- [x] التأكد أن خانة الرصيد متاحة في باقة لويفرس الحالية (ظاهرة في صورة الشاشة: «تعقب المخزون» و«متوفر»)
 
 **المرحلة الأولى: البرمجة**
 - [ ] 6.2 التحقق من حقائق
 Loyverse API
-- [ ] 6.3.1 ملف قاعدة البيانات الجديد + اختباراته
-- [ ] 6.3.2 إضافات عميل لويفرس + اختبارات الوحدة
-- [ ] 6.3.3 وحدة المزامنة + دوال المستودع
-- [ ] 6.3.4 الإشعار الفوري، ومسارات المدير، والمزامنة كل ٥ دقائق، ومنع التعديل اليدوي
-- [ ] 6.3.5 واجهة صفحة المخزون وصفحة ربط الكاشير
-- [ ] 6.3.6 كل الاختبارات تنجح
+- [x] 6.3.1 ملف قاعدة البيانات الجديد + اختباراته
+- [x] 6.3.2 إضافات عميل لويفرس + اختبارات الوحدة
+- [x] 6.3.3 وحدة المزامنة + دوال المستودع
+- [x] 6.3.4 الإشعار الفوري، ومسارات المدير، والمزامنة كل ٥ دقائق، ومنع التعديل اليدوي
+- [x] 6.3.5 واجهة صفحة المخزون وصفحة ربط الكاشير
+- [x] 6.3.6 كل الاختبارات تنجح (٣٧٤ اختبار)
 `pnpm check`
-- [ ] تحديث
+- [x] تحديث
 `docs/LOYVERSE.md`
 
 **المرحلة الأولى: التشغيل**
@@ -531,3 +548,4 @@ Loyverse API
 | التاريخ | الحساب / الجلسة | ما أُنجز |
 |---|---|---|
 | ٢٠٢٦-١٢-٠٣ | الحساب الأول | كتابة هذه الخطة |
+| ٢٠٢٦-١٢-٠٣ | الحساب الأول | برمجة المرحلة الأولى واختبارها (انظر القسم 6.5) |
