@@ -14,6 +14,7 @@ import { meRoutes } from "./routes/me";
 import { orderRoutes } from "./routes/orders";
 import { widgetRoutes } from "./routes/widget";
 import { publicRoutes } from "./routes/public";
+import { integrationRoutes } from "./routes/integrations";
 import { staffRoutes } from "./routes/staff";
 import { staffOrderRoutes } from "./routes/staff-orders";
 import { walletServiceRoutes } from "./routes/wallet-service";
@@ -38,9 +39,11 @@ export function createApp(deps: AppDeps) {
   };
   const jsonLimit: MiddlewareHandler<HonoEnv> = bodyLimit({ maxSize: 16 * 1024, onError: tooLarge });
   const imageLimit: MiddlewareHandler<HonoEnv> = bodyLimit({ maxSize: MENU_IMAGE_MAX_BYTES, onError: tooLarge });
+  // Outside services (the Loyverse webhook) can send bigger payloads than the app does.
+  const integrationLimit: MiddlewareHandler<HonoEnv> = bodyLimit({ maxSize: 1024 * 1024, onError: tooLarge });
   const IMAGE_UPLOAD = /^\/api\/admin\/menu\/[^/]+\/image$/;
   const apiBodyLimit: MiddlewareHandler<HonoEnv> = (c, next) =>
-    IMAGE_UPLOAD.test(c.req.path) ? imageLimit(c, next) : jsonLimit(c, next);
+    IMAGE_UPLOAD.test(c.req.path) ? imageLimit(c, next) : c.req.path.startsWith("/api/integrations/") ? integrationLimit(c, next) : jsonLimit(c, next);
   app.use("/api/*", apiBodyLimit);
   app.use("/v1/*", bodyLimit({ maxSize: 64 * 1024, onError: () => { throw new ApiError(413, "PAYLOAD_TOO_LARGE"); } }));
   app.use("/api/*", sameOriginWrites);
@@ -48,6 +51,7 @@ export function createApp(deps: AppDeps) {
   app.route("/api", topupRoutes);
   app.route("/api", benefitRoutes);
   app.route("/api", publicRoutes);
+  app.route("/api", integrationRoutes);
   app.route("/api", meRoutes);
   app.route("/api", orderRoutes);
   app.route("/api", widgetRoutes);

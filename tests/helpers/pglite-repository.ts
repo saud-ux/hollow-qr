@@ -13,6 +13,7 @@ import {
   mapRatingOverview,
   DISCOUNT_COLUMNS,
   mapDiscount,
+  loyverseLevelsJson,
   mapOrderHistory,
   mapSalesReport,
   mapScheduledBroadcast,
@@ -40,6 +41,7 @@ import type {
   DashboardStatsRow,
   DeleteAccountResult,
   ListOrdersParams,
+  LoyverseStockLevel,
   OrderHistoryParams,
   MenuItemInput,
   OrderRpcResult,
@@ -280,6 +282,14 @@ export class PgliteRepository implements Repository {
       ],
     );
     return r!.r as OrderRpcResult;
+  }
+  async applyLoyverseStock(levels: LoyverseStockLevel[], holdMinutes = 15) {
+    const r = await this.one("select public.apply_loyverse_stock($1::jsonb, $2) as r", [JSON.stringify(loyverseLevelsJson(levels)), holdMinutes]);
+    const out = r!.r as Raw;
+    return { updated: Number(out.updated ?? 0), released: Number(out.released ?? 0) };
+  }
+  async markOrderSentToLoyverse(orderId: string, receiptNumber: string) {
+    await this.db.query("update public.orders set loyverse_receipt_number = $2, loyverse_sent_at = now() where id = $1", [orderId, receiptNumber.slice(0, 64)]);
   }
   async setOrderStatus(actorId: string, orderId: string, status: OrderStatus, cancelReason: string | null) {
     const r = await this.one("select public.set_order_status($1, $2, $3::public.order_status, $4) as r", [actorId, orderId, status, cancelReason]);

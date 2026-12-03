@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Alert } from "../../components/Field";
-import { apiGet, errorText } from "../../lib/api";
+import { apiGet, apiPost, errorText } from "../../lib/api";
 
 interface CheckResult {
   enabled: boolean;
@@ -10,7 +10,26 @@ interface CheckResult {
   fallbackItemName?: string;
   deliveryItemFound?: boolean;
   unmatchedCount?: number;
-  items?: { name: string; matched: boolean; options: { name: string; ownVariant: boolean }[] }[];
+  webhookSecretSet?: boolean;
+  items?: {
+    id: string;
+    name: string;
+    matched: boolean;
+    stockTracked: boolean;
+    stockFromTill: boolean;
+    tillInStock: number | null;
+    appStock: number | null;
+    options: { name: string; ownVariant: boolean }[];
+  }[];
+}
+
+interface SyncResult {
+  ok: boolean;
+  tracked?: number;
+  updated?: number;
+  released?: number;
+  missing?: number;
+  error?: string;
 }
 
 const ERRORS: Record<string, string> = {
@@ -20,7 +39,77 @@ const ERRORS: Record<string, string> = {
   LOYVERSE_SET_STORE_ID: "عندك أكثر من متجر في Loyverse: لازم نحدد المتجر (LOYVERSE_STORE_ID).",
   LOYVERSE_UNREACHABLE: "ما قدرنا نتصل بـ Loyverse. جرّب بعد شوي.",
   LOYVERSE_HTTP_401: "رمز الوصول غير صحيح أو محذوف. أنشئ رمز جديد من Loyverse.",
+  LOYVERSE_BAD_INVENTORY: "رد Loyverse على المخزون جاء بشكل غير متوقع، فما غيّرنا أي رقم.",
+  LOYVERSE_WEBHOOK_SECRET_MISSING: "أضف السر LOYVERSE_WEBHOOK_SECRET في Cloudflare أول، وبعدها اضغط الزر مرة ثانية.",
+  LOYVERSE_WEBHOOK_NEEDS_HTTPS: "التحديث الفوري يشتغل على رابط الموقع الحقيقي (https) فقط.",
 };
+
+const errorOf = (raw: string | undefined) => ERRORS[raw?.split(":")[0] ?? ""] ?? "خطأ من Loyverse.";
+
+/** Stock lines: till balance vs what the app sells from. */
+function stockText(item: NonNullable<CheckResult["items"]>[number]): string {
+  if (item.stockFromTill) {
+    const till = item.tillInStock === null ? "—" : String(Math.round(item.tillInStock * 100) / 100);
+    return `المخزون من الكاشير: ${till} — المتاح بالتطبيق: ${item.appStock ?? 0}`;
+  }
+  return item.stockTracked ? "مخزونه متتبَّع في الكاشير، يتحدّث بعد المزامنة" : "";
+}
+
+/** «مزامنة المخزون الآن» and «تفعيل التحديث الفوري». */
+function StockActions({ onDone }: { onDone: () => void }) {
+  const [busy, setBusy] = useState<"sync" | "hook" | null>(null);
+  const [message, setMessage] = useState<{ tone: "success" | "error" | "warning"; text: string } | null>(null);
+
+  async function sync() {
+    setBusy("sync");
+    setMessage(null);
+    try {
+      const r = await apiPost<SyncResult>("/api/admin/loyverse/stock-sync", {});
+      if (!r.ok) setMessage({ tone: "error", text: errorOf(r.error) });
+      else {
+        const missing = r.missing ? ` و${r.missing} صنف ما له رصيد في المتجر، فتركناه كما هو.` : "";
+        setMessage({ tone: r.missing ? "warning" : "success", text: `تمت المزامنة: ${r.updated ?? 0} صنف عدده من الكاشير.${missing}` });
+        onDone();
+      }
+    } catch (e) {
+      setMessage({ tone: "error", text: errorText(e) });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function hook() {
+    setBusy("hook");
+    setMessage(null);
+    try {
+      const r = await apiPost<{ ok: boolean; status?: "created" | "exists"; error?: string }>("/api/admin/loyverse/webhook", {});
+      if (!r.ok) setMessage({ tone: "error", text: errorOf(r.error) });
+      else setMessage({ tone: "success", text: r.status === "created" ? "تفعّل التحديث الفوري: أي تغيير في مخزون الكاشير يوصل التطبيق خلال ثواني." : "التحديث الفوري مفعّل من قبل." });
+    } catch (e) {
+      setMessage({ tone: "error", text: errorText(e) });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="loyverse-stock">
+      <h3>المخزون من الكاشير</h3>
+      <p className="muted small">
+        الأصناف اللي مفعّل لها «تعقب المخزون» في Loyverse: عددها يجي من الكاشير، ويتعدّل من Loyverse فقط. التطبيق يحجز طلباته المفتوحة من العدد، ويتحدّث كل ٥ دقائق وفورًا بعد تفعيل التحديث الفوري.
+      </p>
+      <div className="row">
+        <button type="button" className="btn btn--secondary" disabled={busy !== null} onClick={() => void sync()}>
+          {busy === "sync" ? "جارٍ المزامنة…" : "مزامنة المخزون الآن"}
+        </button>
+        <button type="button" className="btn btn--secondary" disabled={busy !== null} onClick={() => void hook()}>
+          {busy === "hook" ? "جارٍ التفعيل…" : "تفعيل التحديث الفوري"}
+        </button>
+      </div>
+      {message && <Alert tone={message.tone}>{message.text}</Alert>}
+    </div>
+  );
+}
 
 /** ربط الكاشير: shows whether completed orders can go to Loyverse, and which menu items match. */
 export function LoyversePanel() {
@@ -40,7 +129,6 @@ export function LoyversePanel() {
     }
   }
 
-  const code = result?.error?.split(":")[0] ?? "";
   return (
     <section className="panel">
       <h2>ربط الكاشير (Loyverse)</h2>
@@ -54,7 +142,7 @@ export function LoyversePanel() {
       {result && !result.enabled && <Alert tone="error">الربط مو مفعّل: رمز الوصول LOYVERSE_ACCESS_TOKEN مو مضاف في Cloudflare.</Alert>}
       {result?.enabled && result.ok === false && (
         <Alert tone="error">
-          {ERRORS[code] ?? "خطأ من Loyverse."}
+          {errorOf(result.error)}
           <br />
           <span className="muted small" dir="ltr">
             {result.error}
@@ -85,9 +173,11 @@ export function LoyversePanel() {
                     {" "}— {item.options.map((o) => `${o.name}${o.ownVariant ? "" : " (في الملاحظة)"}`).join("، ")}
                   </span>
                 )}
+                {stockText(item) && <div className="muted small">{stockText(item)}</div>}
               </li>
             ))}
           </ul>
+          <StockActions onDone={() => void check()} />
         </>
       )}
     </section>

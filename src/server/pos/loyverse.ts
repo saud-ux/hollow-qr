@@ -16,6 +16,7 @@ export const DEFAULT_FALLBACK_ITEM_NAME = "طلب تطبيق";
 export const DEFAULT_DELIVERY_ITEM_NAME = "توصيل";
 const CATALOG_TTL_MS = 5 * 60 * 1000;
 const MAX_PAGES = 20;
+const INVENTORY_BATCH = 50;
 
 export interface LoyverseSettings {
   token: string;
@@ -56,7 +57,22 @@ export interface LoyverseVariant {
 export interface LoyverseItem {
   id: string;
   item_name: string;
+  /** «تعقب المخزون» in the Loyverse back office. */
+  track_stock?: boolean;
   variants: LoyverseVariant[];
+}
+export interface LoyverseInventoryLevel {
+  variant_id: string;
+  store_id: string;
+  /** Decimal; can be negative. */
+  in_stock: number;
+  updated_at?: string;
+}
+export interface LoyverseWebhook {
+  id: string;
+  url: string;
+  type: string;
+  status?: string;
 }
 export interface LoyversePaymentType {
   id: string;
@@ -161,6 +177,37 @@ export class LoyverseClient {
   createReceipt(body: ReceiptBody): Promise<{ receipt_number: string }> {
     return this.request("/receipts", body);
   }
+
+  /** In-stock balance per variant in one store. Variants Loyverse has no level for are left out. */
+  async inventory(storeId: string, variantIds: string[]): Promise<Map<string, number>> {
+    const out = new Map<string, number>();
+    for (let i = 0; i < variantIds.length; i += INVENTORY_BATCH) {
+      const ids = variantIds.slice(i, i + INVENTORY_BATCH).map(encodeURIComponent).join(",");
+      let cursor: string | null = null;
+      for (let page = 0; page < MAX_PAGES; page++) {
+        const q: string = `/inventory?store_ids=${encodeURIComponent(storeId)}&variant_ids=${ids}&limit=250${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+        const res: { inventory_levels?: LoyverseInventoryLevel[]; cursor?: string | null } = await this.request(q);
+        // A changed answer must not zero the menu: refuse it instead.
+        if (!Array.isArray(res.inventory_levels)) throw new LoyverseError("LOYVERSE_BAD_INVENTORY");
+        for (const level of res.inventory_levels) {
+          const n = Number(level.in_stock);
+          if (level.store_id !== storeId || !Number.isFinite(n)) continue;
+          out.set(level.variant_id, (out.get(level.variant_id) ?? 0) + n);
+        }
+        cursor = res.cursor ?? null;
+        if (!cursor) break;
+      }
+    }
+    return out;
+  }
+
+  async webhooks(): Promise<LoyverseWebhook[]> {
+    return (await this.request<{ webhooks?: LoyverseWebhook[] }>("/webhooks")).webhooks ?? [];
+  }
+
+  createWebhook(url: string, type: string): Promise<LoyverseWebhook> {
+    return this.request("/webhooks", { url, type, status: "ENABLED" });
+  }
 }
 
 // --- matching -------------------------------------------------------------------
@@ -234,7 +281,7 @@ export async function loadCatalog(client: LoyverseClient, s: LoyverseSettings): 
 }
 
 let cached: { token: string; at: number; catalog: Catalog } | null = null;
-async function catalogFor(client: LoyverseClient, s: LoyverseSettings, now: number, fresh = false): Promise<Catalog> {
+export async function catalogFor(client: LoyverseClient, s: LoyverseSettings, now: number, fresh = false): Promise<Catalog> {
   if (!fresh && cached && cached.token === s.token && now - cached.at < CATALOG_TTL_MS) return cached.catalog;
   const catalog = await loadCatalog(client, s);
   cached = { token: s.token, at: now, catalog };
@@ -242,6 +289,34 @@ async function catalogFor(client: LoyverseClient, s: LoyverseSettings, now: numb
 }
 export function resetLoyverseCache(): void {
   cached = null;
+}
+
+// --- stock ----------------------------------------------------------------------
+
+export interface StockLink {
+  menuItemId: string;
+  variantId: string | null;
+  /** The till tracks it («تعقب المخزون»): the app's count follows Loyverse. */
+  tracked: boolean;
+}
+
+/**
+ * Which menu items take their count from the till. Phase 1: items without
+ * options, matched by name to a Loyverse item with stock tracking on and a
+ * single variant. Everything else stays counted by hand in the app.
+ */
+export function stockLinks(
+  catalog: Pick<Catalog, "byName">,
+  menu: { id: string; nameAr: string; options: unknown[]; isArchived: boolean }[],
+): StockLink[] {
+  return menu
+    .filter((m) => !m.isArchived)
+    .map((m) => {
+      const item = catalog.byName.get(nameKey(m.nameAr));
+      const variant = item?.variants.length === 1 ? item.variants[0]! : null;
+      const tracked = m.options.length === 0 && item?.track_stock === true && variant !== null;
+      return { menuItemId: m.id, variantId: tracked ? variant.variant_id : null, tracked };
+    });
 }
 
 // --- receipt --------------------------------------------------------------------
@@ -348,7 +423,15 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Sends a completed order to Loyverse. Never throws: the outcome is logged. */
 export async function pushOrderToLoyverse(
-  deps: { logger: Logger; settings: LoyverseSettings; client?: LoyverseClient; now?: () => number; retryDelayMs?: number },
+  deps: {
+    logger: Logger;
+    settings: LoyverseSettings;
+    client?: LoyverseClient;
+    now?: () => number;
+    retryDelayMs?: number;
+    /** After the receipt is in Loyverse (e.g. stop holding its stock). Errors are logged, not retried. */
+    onSent?: (receiptNumber: string) => Promise<void>;
+  },
   order: Order,
 ): Promise<{ ok: boolean; receiptNumber?: string; error?: string }> {
   const { logger, settings } = deps;
@@ -372,6 +455,11 @@ export async function pushOrderToLoyverse(
       }
       const receipt = await client.createReceipt(built.body);
       logger.info("loyverse.receipt", { orderId: order.id, orderNumber: order.orderNumber, receipt: receipt.receipt_number });
+      if (deps.onSent) {
+        await deps.onSent(receipt.receipt_number).catch((err: unknown) => {
+          logger.error("loyverse.after_receipt_failed", { orderId: order.id, error: err instanceof Error ? err.message : "unknown" });
+        });
+      }
       return { ok: true, receiptNumber: receipt.receipt_number };
     } catch (err) {
       const e = err instanceof LoyverseError ? err : new LoyverseError(err instanceof Error ? err.message : "unknown");
@@ -386,19 +474,23 @@ export async function pushOrderToLoyverse(
 /** For the admin check page: how each menu item maps, before going live. */
 export async function checkLoyverse(
   settings: LoyverseSettings,
-  menu: { nameAr: string; category: string; isArchived: boolean; options: { nameAr: string }[] }[],
+  menu: { id: string; nameAr: string; category: string; isArchived: boolean; options: { nameAr: string }[] }[],
   client: LoyverseClient = new LoyverseClient(settings.token),
 ) {
   resetLoyverseCache();
   const catalog = await loadCatalog(client, settings);
+  const tracked = new Set(stockLinks(catalog, menu).filter((l) => l.tracked).map((l) => l.menuItemId));
   const rows = menu
     .filter((m) => !m.isArchived)
     .sort((a, b) => MENU_CATEGORIES.indexOf(a.category as never) - MENU_CATEGORIES.indexOf(b.category as never))
     .map((m) => {
       const item = catalog.byName.get(nameKey(m.nameAr));
       return {
+        id: m.id,
         name: m.nameAr,
         matched: Boolean(item),
+        /** «تعقب المخزون» is on in Loyverse, so the app's count follows the till. */
+        stockTracked: tracked.has(m.id),
         options: m.options.map((o) => ({
           name: o.nameAr,
           ownVariant:

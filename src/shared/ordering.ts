@@ -13,6 +13,8 @@ export const MAX_ORDER_LINES = 30;
 export const MAX_LINE_QUANTITY = 20;
 
 /** One choice on an item, e.g. a coffee origin. Same price as the item. */
+export type StockSource = "manual" | "loyverse";
+
 export interface MenuOption {
   id: string;
   nameAr: string;
@@ -50,6 +52,10 @@ export interface MenuItem {
    * count; customers only when LOW_STOCK or fewer are left.
    */
   stockQuantity: number | null;
+  /** "loyverse": the count comes from the till and is changed there, not in the app. */
+  stockSource: StockSource;
+  /** When the count was last read from the till (staff screens). */
+  stockSyncedAt: string | null;
   /** While a discount covers the item (customer menu only): its percentage and the price after it. */
   discountPercent: number | null;
   salePriceHalalas: number | null;

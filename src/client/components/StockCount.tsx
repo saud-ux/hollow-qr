@@ -2,12 +2,41 @@ import { useEffect, useRef, useState } from "react";
 import { MAX_STOCK, type MenuItem } from "../../shared/ordering";
 import { apiPost, errorText } from "../lib/api";
 
+/** «قبل ٣ د»: how long ago the till's count was read. */
+function syncedAgo(iso: string | null): string {
+  if (!iso) return "لم يُقرأ بعد";
+  const minutes = Math.max(Math.round((Date.now() - new Date(iso).getTime()) / 60000), 0);
+  if (minutes < 1) return "الحين";
+  if (minutes < 60) return `قبل ${minutes} د`;
+  const hours = Math.round(minutes / 60);
+  return hours < 24 ? `قبل ${hours} س` : `قبل ${Math.round(hours / 24)} يوم`;
+}
+
+/** The till's count (Loyverse): shown, not edited here. */
+function TillCount({ item }: { item: MenuItem }) {
+  const value = item.stockQuantity ?? 0;
+  return (
+    <div className="stock-count stock-count--till" title="العدد يجي من الكاشير ويتعدّل من Loyverse">
+      <span className={`stock-count__value ${value === 0 ? "is-out" : ""}`} aria-label={`كمية ${item.nameAr}`}>
+        {value}
+      </span>
+      {value === 0 && <span className="badge badge--danger">نفد</span>}
+      <span className="badge badge--muted">من الكاشير</span>
+      <small className="muted">{syncedAgo(item.stockSyncedAt)}</small>
+    </div>
+  );
+}
+
 /**
  * How many of an item are left (staff and admin). Orders take from it the
  * moment they are placed; at 0 the item is sold out until more is added.
  * No count set = not counted (unlimited); only the "set amount" button shows.
  */
 export function StockCount({ item, onSaved }: { item: MenuItem; onSaved: (item: MenuItem) => void }) {
+  return item.stockSource === "loyverse" ? <TillCount item={item} /> : <ManualCount item={item} onSaved={onSaved} />;
+}
+
+function ManualCount({ item, onSaved }: { item: MenuItem; onSaved: (item: MenuItem) => void }) {
   const [value, setValue] = useState<number | null>(item.stockQuantity);
   const [draft, setDraft] = useState("");
   const [editing, setEditing] = useState(false);

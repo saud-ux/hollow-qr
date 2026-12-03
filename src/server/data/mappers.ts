@@ -16,7 +16,7 @@ import type {
   ServiceReport,
   ShopSettings,
 } from "../../shared/ordering";
-import type { AccountRow, MenuItemRow, OrderSummary, ProfileRow, PushDevice, RateOrderResult, SearchRow, TransactionRow } from "./repository";
+import type { AccountRow, LoyverseStockLevel, MenuItemRow, OrderSummary, ProfileRow, PushDevice, RateOrderResult, SearchRow, TransactionRow } from "./repository";
 
 type Raw = Record<string, unknown>;
 
@@ -155,7 +155,15 @@ export function mapMenuItem(r: Raw): MenuItemRow {
     calories: numOrNull(r.calories),
     isBestSeller: Boolean(r.is_best_seller),
     stockQuantity: numOrNull(r.stock_quantity),
+    stockSource: r.stock_source === "loyverse" ? "loyverse" : "manual",
+    loyverseInStock: numOrNull(r.loyverse_in_stock),
+    loyverseSyncedAt: r.loyverse_synced_at == null ? null : new Date(str(r.loyverse_synced_at)).toISOString(),
   };
+}
+
+/** The p_levels argument of apply_loyverse_stock(). */
+export function loyverseLevelsJson(levels: LoyverseStockLevel[]): Raw[] {
+  return levels.map((l) => ({ menu_item_id: l.menuItemId, variant_id: l.variantId, in_stock: l.inStock, tracked: l.tracked }));
 }
 
 /** camelCase patch -> snake_case columns (only the keys present). */

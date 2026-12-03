@@ -25,7 +25,8 @@ import { XLSX_MIME } from "../lib/xlsx";
 import { startOfDate, startOfLocalDay } from "../push/daily-summary";
 import { pushOff, sendToDevices } from "../push/order-notifications";
 import { salesWorkbook } from "../reports/sales-workbook";
-import { checkLoyverse, LoyverseError, loyverseSettings } from "../pos/loyverse";
+import { checkLoyverse, LoyverseClient, LoyverseError, loyverseSettings } from "../pos/loyverse";
+import { ensureStockWebhook, stockWebhookUrl, syncLoyverseStock } from "../pos/loyverse-stock";
 
 const EXPORT_PAGE = 1000;
 const BROADCAST_BATCH = 35;
@@ -238,11 +239,51 @@ export const adminRoutes = new Hono<HonoEnv>()
     if (!settings) return c.json({ enabled: false });
     const menu = await repoOf(c).listMenuItems(false);
     try {
-      return c.json({ enabled: true, ok: true, ...(await checkLoyverse(settings, menu)) });
+      const check = await checkLoyverse(settings, menu);
+      const byId = new Map(menu.map((m) => [m.id, m]));
+      const items = check.items.map((row) => {
+        const m = byId.get(row.id);
+        return {
+          ...row,
+          // What the till says, and what the app sells from after holding open orders.
+          stockFromTill: m?.stockSource === "loyverse",
+          tillInStock: m?.loyverseInStock ?? null,
+          appStock: m?.stockQuantity ?? null,
+          stockSyncedAt: m?.loyverseSyncedAt ?? null,
+        };
+      });
+      return c.json({ enabled: true, ok: true, ...check, items, webhookSecretSet: Boolean(c.env?.LOYVERSE_WEBHOOK_SECRET?.trim()) });
     } catch (err) {
       const error = err instanceof LoyverseError ? err.message : `LOYVERSE_CHECK_FAILED: ${err instanceof Error ? err.message : "unknown"}`;
       c.get("deps").logger.error("loyverse.check_failed", { error });
       return c.json({ enabled: true, ok: false, error });
+    }
+  })
+
+  // «مزامنة المخزون الآن»: read the till's balances right away.
+  .post("/loyverse/stock-sync", async (c) => {
+    const settings = loyverseSettings(c.env);
+    if (!settings) throw new ApiError(409, "LOYVERSE_OFF");
+    const result = await syncLoyverseStock({ repo: repoOf(c), logger: c.get("deps").logger, settings });
+    return c.json(result);
+  })
+
+  // «تفعيل التحديث الفوري»: registers the inventory webhook in Loyverse (once).
+  .post("/loyverse/webhook", async (c) => {
+    const settings = loyverseSettings(c.env);
+    if (!settings) throw new ApiError(409, "LOYVERSE_OFF");
+    const secret = c.env?.LOYVERSE_WEBHOOK_SECRET?.trim();
+    if (!secret) return c.json({ ok: false, error: "LOYVERSE_WEBHOOK_SECRET_MISSING" });
+    const { appUrl } = c.get("deps").config;
+    if (!appUrl.startsWith("https://")) return c.json({ ok: false, error: "LOYVERSE_WEBHOOK_NEEDS_HTTPS" });
+    try {
+      const { status } = await ensureStockWebhook(new LoyverseClient(settings.token), stockWebhookUrl(appUrl, secret));
+      c.get("deps").logger.info("loyverse.webhook", { status });
+      return c.json({ ok: true, status });
+    } catch (err) {
+      const error = err instanceof LoyverseError ? err.message : `LOYVERSE_WEBHOOK_FAILED: ${err instanceof Error ? err.message : "unknown"}`;
+      c.get("deps").logger.error("loyverse.webhook_failed", { error });
+      return c.json({ ok: false, error });
     }
   })
 
