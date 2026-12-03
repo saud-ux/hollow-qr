@@ -137,6 +137,21 @@ describe("syncLoyverseStock", () => {
     expect(applied).toEqual([]);
   });
 
+  it("sees «تعقب المخزون» switched on right away (no stale item list)", async () => {
+    let tracking = false;
+    const { transport } = fakeTransport({
+      ...baseApi,
+      "/items": () => ({ items: [{ id: "i1", item_name: "وافل بيكان", track_stock: tracking, variants: [{ variant_id: "v-waffle" }] }] }),
+      "/inventory": () => ({ inventory_levels: [{ variant_id: "v-waffle", store_id: "store-1", in_stock: 6 }] }),
+    });
+    const { repo, applied } = fakeRepo([menuRow("waffle", "وافل بيكان")]);
+    const deps = { repo, logger: silentLogger, settings, client: new LoyverseClient("t", transport) };
+    expect(await syncLoyverseStock(deps)).toMatchObject({ ok: true, tracked: 0 });
+    tracking = true;
+    expect(await syncLoyverseStock(deps)).toMatchObject({ ok: true, tracked: 1, updated: 1 });
+    expect(applied.at(-1)).toEqual([{ menuItemId: "waffle", variantId: "v-waffle", inStock: 6, tracked: true }]);
+  });
+
   it("shares one run between overlapping calls", async () => {
     const { transport, calls } = fakeTransport({
       ...baseApi,

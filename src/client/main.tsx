@@ -16,6 +16,29 @@ import "./styles.css";
 initTheme();
 initLang();
 installWesternDigits();
+// After a deploy, a page opened before it asks for code files that are gone and
+// stays blank: load the new version instead (once, so a real outage can't loop).
+window.addEventListener("vite:preloadError", (event) => {
+  try {
+    if (sessionStorage.getItem("hollow-reloaded-for-update")) return;
+    sessionStorage.setItem("hollow-reloaded-for-update", "1");
+  } catch {
+    return;
+  }
+  event.preventDefault();
+  window.location.reload();
+});
+window.addEventListener("load", () => {
+  // A page that loaded fine may reload for the next deploy.
+  window.setTimeout(() => {
+    try {
+      sessionStorage.removeItem("hollow-reloaded-for-update");
+    } catch {
+      /* ignore */
+    }
+  }, 10000);
+});
+
 const root = createRoot(document.getElementById("root")!);
 
 function renderMessage(text: string, retry?: () => void) {

@@ -48,7 +48,8 @@ async function runSync(deps: StockSyncDeps): Promise<StockSyncResult> {
   const client = deps.client ?? new LoyverseClient(settings.token);
   const now = deps.now ?? Date.now;
   try {
-    const [catalog, menu] = await Promise.all([catalogFor(client, settings, now()), repo.listMenuItems(false)]);
+    // Fresh items every time: «تعقب المخزون» switched on a minute ago must count now.
+    const [catalog, menu] = await Promise.all([catalogFor(client, settings, now(), true), repo.listMenuItems(false)]);
     const links = stockLinks(catalog, menu);
     const tracked = links.filter((l) => l.tracked && l.variantId);
     const balances = tracked.length > 0 ? await client.inventory(catalog.storeId, tracked.map((l) => l.variantId!)) : new Map<string, number>();
