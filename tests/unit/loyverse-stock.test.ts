@@ -10,6 +10,14 @@ const items: LoyverseItem[] = [
   { id: "i3", item_name: "كوكيز الشوكولاته", track_stock: true, variants: [{ variant_id: "v-cookie" }] },
   { id: "i4", item_name: "في ستين", track_stock: true, variants: [{ variant_id: "v-eth", option1_value: "إثيوبي" }, { variant_id: "v-bra", option1_value: "برازيلي" }] },
   { id: "i5", item_name: "كيك", track_stock: true, variants: [{ variant_id: "v-cake" }] },
+  {
+    id: "i6",
+    item_name: "وافل",
+    track_stock: true,
+    variants: [{ variant_id: "v-w-tamr", option1_value: "وافل تمر" }, { variant_id: "v-w-pecan", option1_value: "وافل بيكان" }],
+  },
+  { id: "i7", item_name: "كرواسون", track_stock: true, variants: [{ variant_id: "v-c-1", option1_value: "صغير" }, { variant_id: "v-c-2", option1_value: "كبير" }] },
+  { id: "i8", item_name: "تشيز كيك", track_stock: true, variants: [{ variant_id: "v-ch-lotus", option1_value: "لوتس" }, { variant_id: "v-ch-berry", option1_value: "توت" }] },
 ];
 
 function menuRow(id: string, nameAr: string, extra: Partial<MenuItemRow> = {}): MenuItemRow {
@@ -60,6 +68,23 @@ describe("stockLinks", () => {
       { menuItemId: "latte", variantId: null, tracked: false },
       { menuItemId: "v60", variantId: null, tracked: false },
       { menuItemId: "tea", variantId: null, tracked: false },
+    ]);
+  });
+});
+
+describe("stockLinks with several variants", () => {
+  it("links the variant named like the app item, and nothing when it is unclear", () => {
+    const byName = new Map(items.map((i) => [nameKey(i.item_name), i]));
+    // The app item matches the Loyverse item by name, its variant by value.
+    byName.set(nameKey("وافل بيكان"), items.find((i) => i.id === "i6")!);
+    byName.set(nameKey("كرواسون زبدة"), items.find((i) => i.id === "i7")!);
+    byName.set(nameKey("تشيز كيك لوتس"), items.find((i) => i.id === "i8")!);
+    expect(
+      stockLinks({ byName }, [menuRow("pecan", "وافل بيكان"), menuRow("croissant", "كرواسون زبدة"), menuRow("lotus", "تشيز كيك لوتس")]),
+    ).toEqual([
+      { menuItemId: "pecan", variantId: "v-w-pecan", tracked: true },
+      { menuItemId: "croissant", variantId: null, tracked: false }, // «صغير» / «كبير»: can't tell
+      { menuItemId: "lotus", variantId: "v-ch-lotus", tracked: true }, // a whole word of the name
     ]);
   });
 });

@@ -122,6 +122,20 @@ describe("Loyverse receipt", () => {
     expect(r.body.receipt_date).toBe("2026-11-28T16:00:00.000Z");
   });
 
+  it("sends an item to its own variant when the Loyverse item has several", () => {
+    const c = catalog();
+    c.byName.set(nameKey("وافل بيكان"), {
+      id: "i-w",
+      item_name: "وافل بيكان",
+      variants: [
+        { variant_id: "v-w-tamr", option1_value: "وافل تمر" },
+        { variant_id: "v-w-pecan", option1_value: "وافل بيكان" },
+      ],
+    });
+    const r = buildReceipt(order([line("وافل بيكان", 2200)]), c);
+    expect(r.ok && r.body.line_items).toEqual([{ variant_id: "v-w-pecan", quantity: 1, price: 22 }]);
+  });
+
   it("takes the free drink / coupon off the dearest units so totals still match", () => {
     const o = order([line("لاتيه", 1400, 2), line("كوكيز", 900)], { discountHalalas: 1500 });
     const r = buildReceipt(o, catalog());

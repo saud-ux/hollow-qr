@@ -241,6 +241,24 @@ export interface Catalog {
   byName: Map<string, LoyverseItem>;
 }
 
+/**
+ * The variant of a multi-variant Loyverse item that an app item without
+ * options stands for: the variant whose value is the app name («وافل بيكان»
+ * under «وافل بيكان» / «وافل تمر»), else whose value is a whole word of it
+ * («بيكان»). Null when none or several fit.
+ */
+export function variantForName(item: LoyverseItem, nameAr: string): LoyverseVariant | null {
+  const values = (v: LoyverseVariant) => [v.option1_value, v.option2_value, v.option3_value];
+  const exact = item.variants.filter((v) => values(v).some((o) => optionMatches(o, nameAr)));
+  if (exact.length === 1) return exact[0]!;
+  if (exact.length > 1) return null;
+  const words = ` ${nameKey(nameAr)} `;
+  const partial = item.variants.filter((v) =>
+    values(v).some((o) => o && o.split("/").some((part) => nameKey(part) !== "" && words.includes(` ${nameKey(part)} `))),
+  );
+  return partial.length === 1 ? partial[0]! : null;
+}
+
 export function findVariant(catalog: Catalog, nameAr: string, optionNameAr: string | null): string | null {
   const item = catalog.byName.get(nameKey(nameAr));
   if (!item || item.variants.length === 0) return null;
@@ -252,6 +270,9 @@ export function findVariant(catalog: Catalog, nameAr: string, optionNameAr: stri
     // The option may be its own Loyverse item, e.g. "V60 إثيوبي".
     const combined = catalog.byName.get(nameKey(`${nameAr} ${optionNameAr}`));
     if (combined?.variants[0]) return combined.variants[0].variant_id;
+  } else if (item.variants.length > 1) {
+    const named = variantForName(item, nameAr);
+    if (named) return named.variant_id;
   }
   return item.variants[0]!.variant_id;
 }
@@ -302,8 +323,9 @@ export interface StockLink {
 
 /**
  * Which menu items take their count from the till. Phase 1: items without
- * options, matched by name to a Loyverse item with stock tracking on and a
- * single variant. Everything else stays counted by hand in the app.
+ * options, matched by name to a Loyverse item with stock tracking on, and to
+ * its only variant or the one named like the app item (see variantForName).
+ * Everything else stays counted by hand in the app.
  */
 export function stockLinks(
   catalog: Pick<Catalog, "byName">,
@@ -313,7 +335,7 @@ export function stockLinks(
     .filter((m) => !m.isArchived)
     .map((m) => {
       const item = catalog.byName.get(nameKey(m.nameAr));
-      const variant = item?.variants.length === 1 ? item.variants[0]! : null;
+      const variant = !item ? null : item.variants.length === 1 ? item.variants[0]! : variantForName(item, m.nameAr);
       const tracked = m.options.length === 0 && item?.track_stock === true && variant !== null;
       return { menuItemId: m.id, variantId: tracked ? variant.variant_id : null, tracked };
     });
