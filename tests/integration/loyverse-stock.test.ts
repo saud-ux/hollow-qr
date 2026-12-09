@@ -12,6 +12,7 @@ let db: PGlite;
 let app: ReturnType<typeof buildTestApp>["app"];
 let repo: PgliteRepository;
 let staffId: string;
+let adminId: string;
 let customerId: string;
 let waffleId: string;
 let drinkId: string;
@@ -49,7 +50,7 @@ beforeAll(async () => {
   db = await createTestDb();
   ({ app, repo } = buildTestApp(db));
   staffId = (await createAuthUser(db, { email: "staff@lv.test", name: "Staff", role: "staff" })).id;
-  const adminId = (await createAuthUser(db, { email: "admin@lv.test", name: "Admin", role: "admin" })).id;
+  adminId = (await createAuthUser(db, { email: "admin@lv.test", name: "Admin", role: "admin" })).id;
   customerId = (await createAuthUser(db, { email: "c@lv.test", name: "Customer" })).id;
   expect((await send("PUT", "/api/admin/settings", { orderingPaused: false, weeklyHours: ALL_DAY }, adminId)).status).toBe(200);
   const menu = (await (await app.request("/api/menu")).json()) as MenuResponse;
@@ -141,6 +142,46 @@ describe("stock from the Loyverse till", () => {
     const waffle = staffMenu.items.find((i) => i.id === waffleId)!;
     expect(waffle.stockSource).toBe("loyverse");
     expect(waffle.stockSyncedAt).toEqual(expect.any(String));
+  });
+
+  it("lets the admin set the count by hand over a wrong till count, until handed back", async () => {
+    // The till says 8, but the app shows sold out.
+    await till(8);
+    await db.query("update public.menu_items set stock_quantity = 0 where id = $1", [waffleId]);
+
+    // Staff can't take it over; the admin can.
+    expect((await send("POST", `/api/admin/menu/${waffleId}/stock-override`, { quantity: 8 }, staffId)).status).toBe(403);
+    const res = await send("POST", `/api/admin/menu/${waffleId}/stock-override`, { quantity: 8 }, adminId);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { item: MenuItem }).item).toMatchObject({ stockSource: "override", stockQuantity: 8, tillInStock: 8 });
+
+    // The sync no longer touches the count, only notes what the till says.
+    await till(0);
+    expect(await row(waffleId)).toMatchObject({ stock_quantity: 8, stock_source: "override", loyverse_in_stock: "0" });
+    // Tracking switched off in Loyverse doesn't undo it either.
+    await repo.applyLoyverseStock([{ menuItemId: waffleId, variantId: null, inStock: null, tracked: false }]);
+    expect(await row(waffleId)).toMatchObject({ stock_quantity: 8, stock_source: "override" });
+
+    // Orders take from it, and staff can top it up, but not stop counting it.
+    await order(waffleId, 3);
+    expect(await stockOf(waffleId)).toBe(5);
+    expect((await send("POST", `/api/staff/menu/${waffleId}/stock`, { quantity: 6 }, staffId)).status).toBe(200);
+    expect(await stockOf(waffleId)).toBe(6);
+    const stop = await send("POST", `/api/staff/menu/${waffleId}/stock`, { quantity: null }, staffId);
+    expect(stop.status).toBe(409);
+    expect(((await stop.json()) as { error: { code: string } }).error.code).toBe("STOCK_OVERRIDE_ACTIVE");
+
+    // Customers never see the till's number.
+    const menu = (await (await app.request("/api/menu")).json()) as MenuResponse;
+    expect(menu.items.find((i) => i.id === waffleId)?.tillInStock).toBeNull();
+
+    // Handed back: uncounted until the till is read again, then it follows the till.
+    const back = await send("POST", `/api/admin/menu/${waffleId}/stock-override`, { quantity: null }, adminId);
+    expect(back.status).toBe(200);
+    expect(await row(waffleId)).toMatchObject({ stock_quantity: null, stock_source: "manual" });
+    await till(4);
+    // 4 in the till, 3 held by the open order.
+    expect(await row(waffleId)).toMatchObject({ stock_quantity: 1, stock_source: "loyverse" });
   });
 
   it("goes back to uncounted when tracking is switched off in Loyverse", async () => {

@@ -13,7 +13,8 @@ export const MAX_ORDER_LINES = 30;
 export const MAX_LINE_QUANTITY = 20;
 
 /** One choice on an item, e.g. a coffee origin. Same price as the item. */
-export type StockSource = "manual" | "loyverse";
+/** "override": the till tracks it, but the admin set the count by hand and the sync leaves it alone. */
+export type StockSource = "manual" | "loyverse" | "override";
 
 export interface MenuOption {
   id: string;
@@ -56,6 +57,8 @@ export interface MenuItem {
   stockSource: StockSource;
   /** When the count was last read from the till (staff screens). */
   stockSyncedAt: string | null;
+  /** The till's own balance (staff screens; null for customers): shown next to a count set by hand. */
+  tillInStock: number | null;
   /** While a discount covers the item (customer menu only): its percentage and the price after it. */
   discountPercent: number | null;
   salePriceHalalas: number | null;

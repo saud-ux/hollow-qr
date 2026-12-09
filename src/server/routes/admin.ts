@@ -7,6 +7,7 @@ import {
   BROADCAST_SCHEDULE_MAX_DAYS,
   BROADCAST_TITLE_MAX,
   MAX_DISCOUNT_PERCENT,
+  MAX_STOCK,
   isDiscountLive,
   type AdminOrder,
   type Discount,
@@ -27,6 +28,10 @@ import { pushOff, sendToDevices } from "../push/order-notifications";
 import { salesWorkbook } from "../reports/sales-workbook";
 import { checkLoyverse, LoyverseClient, LoyverseError, loyverseSettings } from "../pos/loyverse";
 import { ensureStockWebhook, stockWebhookUrl, syncLoyverseStock } from "../pos/loyverse-stock";
+import { toMenuItem } from "./orders";
+
+/** A count set by hand over the till's, or null to hand the item back to the till. */
+const stockOverrideSchema = z.object({ quantity: z.number().int().min(0).max(MAX_STOCK).nullable() });
 
 const EXPORT_PAGE = 1000;
 const BROADCAST_BATCH = 35;
@@ -247,6 +252,7 @@ export const adminRoutes = new Hono<HonoEnv>()
           ...row,
           // What the till says, and what the app sells from after holding open orders.
           stockFromTill: m?.stockSource === "loyverse",
+          stockOverride: m?.stockSource === "override",
           tillInStock: m?.loyverseInStock ?? null,
           appStock: m?.stockQuantity ?? null,
           stockSyncedAt: m?.loyverseSyncedAt ?? null,
@@ -266,6 +272,34 @@ export const adminRoutes = new Hono<HonoEnv>()
     if (!settings) throw new ApiError(409, "LOYVERSE_OFF");
     const result = await syncLoyverseStock({ repo: repoOf(c), logger: c.get("deps").logger, settings });
     return c.json(result);
+  })
+
+  // «تعديل يدوي»: the till's count is wrong, so the admin sets it here and the sync
+  // leaves it alone. quantity null («رجّعه للكاشير») hands it back and re-reads the till.
+  .post("/menu/:id/stock-override", async (c) => {
+    const id = parseWith(z.uuid(), c.req.param("id"));
+    const { quantity } = await parseJsonBody(c, stockOverrideSchema);
+    const repo = repoOf(c);
+    const { logger, config } = c.get("deps");
+    const item = await repo.getMenuItem(id);
+    if (!item || item.isArchived) throw new ApiError(404, "NOT_FOUND");
+
+    if (quantity !== null) {
+      const row = await repo.updateMenuItem(id, { stockSource: "override", stockQuantity: quantity });
+      if (!row) throw new ApiError(404, "NOT_FOUND");
+      logger.info("menu.stock_override", { itemId: id, quantity, tillInStock: item.loyverseInStock, actor: c.get("user").id });
+      return c.json({ item: toMenuItem(config, row) });
+    }
+
+    if (item.stockSource !== "override") return c.json({ item: toMenuItem(config, item) });
+    // Back to uncounted; the sync below links it to the till again if the till tracks it.
+    await repo.updateMenuItem(id, { stockSource: "manual", stockQuantity: null });
+    const settings = loyverseSettings(c.env);
+    const sync = settings ? await syncLoyverseStock({ repo, logger, settings }) : null;
+    const row = await repo.getMenuItem(id);
+    if (!row) throw new ApiError(404, "NOT_FOUND");
+    logger.info("menu.stock_override_off", { itemId: id, actor: c.get("user").id, synced: sync?.ok ?? null });
+    return c.json({ item: toMenuItem(config, row), syncError: sync && !sync.ok ? sync.error : undefined });
   })
 
   // «تفعيل التحديث الفوري»: registers the inventory webhook in Loyverse (once).

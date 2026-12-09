@@ -24,6 +24,7 @@ const item = (nameAr: string, nameEn: string | null, extra: Partial<MenuItem> = 
   salePriceHalalas: null,
   stockSource: "manual",
   stockSyncedAt: null,
+  tillInStock: null,
   ...extra,
 });
 

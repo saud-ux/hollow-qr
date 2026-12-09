@@ -17,6 +17,7 @@ interface CheckResult {
     matched: boolean;
     stockTracked: boolean;
     stockFromTill: boolean;
+    stockOverride?: boolean;
     tillInStock: number | null;
     appStock: number | null;
     options: { name: string; ownVariant: boolean }[];
@@ -48,6 +49,10 @@ const errorOf = (raw: string | undefined) => ERRORS[raw?.split(":")[0] ?? ""] ??
 
 /** Stock lines: till balance vs what the app sells from. */
 function stockText(item: NonNullable<CheckResult["items"]>[number]): string {
+  if (item.stockOverride) {
+    const till = item.tillInStock === null ? "—" : String(Math.round(item.tillInStock * 100) / 100);
+    return `معدّل يدوي: ${item.appStock ?? 0} — الكاشير يقول: ${till} (المزامنة موقوفة لهذا الصنف)`;
+  }
   if (item.stockFromTill) {
     const till = item.tillInStock === null ? "—" : String(Math.round(item.tillInStock * 100) / 100);
     return `المخزون من الكاشير: ${till} — المتاح بالتطبيق: ${item.appStock ?? 0}`;
@@ -96,7 +101,7 @@ function StockActions({ onDone }: { onDone: () => void }) {
     <div className="loyverse-stock">
       <h3>المخزون من الكاشير</h3>
       <p className="muted small">
-        الأصناف اللي مفعّل لها «تعقب المخزون» في Loyverse: عددها يجي من الكاشير، ويتعدّل من Loyverse فقط. التطبيق يحجز طلباته المفتوحة من العدد، ويتحدّث كل ٥ دقائق وفورًا بعد تفعيل التحديث الفوري.
+        الأصناف اللي مفعّل لها «تعقب المخزون» في Loyverse: عددها يجي من الكاشير. التطبيق يحجز طلباته المفتوحة من العدد، ويتحدّث كل ٥ دقائق وفورًا بعد تفعيل التحديث الفوري. إذا الرقم غلط، اضغط «تعديل يدوي» على الصنف في صفحة المخزون وحط العدد بنفسك؛ يبقى يدوي لين تضغط «رجّعه للكاشير».
       </p>
       <div className="row">
         <button type="button" className="btn btn--secondary" disabled={busy !== null} onClick={() => void sync()}>

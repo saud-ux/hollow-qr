@@ -89,6 +89,8 @@ export const staffOrderRoutes = new Hono<HonoEnv>()
     if (!item || item.isArchived) throw new ApiError(404, "NOT_FOUND");
     // The till's count wins: it is changed in Loyverse, and the next sync would undo it here.
     if (item.stockSource === "loyverse") throw new ApiError(409, "STOCK_FROM_LOYVERSE");
+    // Set by hand over the till: the number can change, but only the admin hands it back to the till.
+    if (item.stockSource === "override" && quantity === null) throw new ApiError(409, "STOCK_OVERRIDE_ACTIVE");
     const row = await repo.updateMenuItem(id, { stockQuantity: quantity });
     if (!row) throw new ApiError(404, "NOT_FOUND");
     c.get("deps").logger.info("menu.stock", { itemId: id, quantity, actor: c.get("user").id });

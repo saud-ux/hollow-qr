@@ -35,11 +35,12 @@ Items with **تعقب المخزون** (Track stock) on in Loyverse take their c
 - Switching tracking off in Loyverse puts the item back to «بدون عدد» in the app.
 - Updates: right after a receipt lands, on Loyverse's `inventory_levels.update` webhook, every 5 minutes from the cron, and from **ربط الكاشير → مزامنة المخزون الآن**.
 - A Loyverse answer in an unexpected shape changes nothing (`LOYVERSE_BAD_INVENTORY`). A tracked item with no balance in the store is left as it was.
+- **Manual override** (admin only): when the till's number reads wrong in the app, **تعديل يدوي** on the item (stock page) sets the count by hand (`POST /api/admin/menu/:id/stock-override { quantity }`, `stock_source = 'override'`). Orders take from it like any counted item and staff can top it up, but the sync no longer changes it; it only records the till's balance, shown as «يدوي · الكاشير: N». **رجّعه للكاشير** (`{ quantity: null }`) hands it back and re-reads the till at once.
 
 Setup:
 
-1. Apply `supabase/migrations/20261203000000_loyverse_stock.sql` to the database (see the production safety note in the README).
+1. Apply `supabase/migrations/20261203000000_loyverse_stock.sql`, then `supabase/migrations/20261209000000_loyverse_stock_override.sql`, to the database (see the production safety note in the README).
 2. Cloudflare secret `LOYVERSE_WEBHOOK_SECRET`: a long random string (`openssl rand -hex 24`). It is the last part of the webhook URL `https://<APP_URL>/api/integrations/loyverse/stock/<secret>`. A call to that URL only makes the app re-read the balances from the Loyverse API (the body is not read), so a leaked URL can at most cause extra reads, and the route is rate-limited.
 3. Deploy, then **ربط الكاشير → فحص الربط**, then **تفعيل التحديث الفوري** (registers the webhook in Loyverse once).
 
-Logs: `loyverse.stock_synced`, `loyverse.stock_failed`, `loyverse.webhook`, `loyverse.webhook_failed`, `loyverse.after_receipt_failed`.
+Logs: `menu.stock_override`, `menu.stock_override_off`, `loyverse.stock_synced`, `loyverse.stock_failed`, `loyverse.webhook`, `loyverse.webhook_failed`, `loyverse.after_receipt_failed`.

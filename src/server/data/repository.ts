@@ -339,7 +339,7 @@ export interface Repository {
   listMenuItems(includeArchived: boolean): Promise<MenuItemRow[]>;
   getMenuItem(id: string): Promise<MenuItemRow | null>;
   createMenuItem(input: MenuItemInput): Promise<MenuItemRow>;
-  updateMenuItem(id: string, patch: Partial<MenuItemInput> & { imagePath?: string | null; stockQuantity?: number | null }): Promise<MenuItemRow | null>;
+  updateMenuItem(id: string, patch: Partial<MenuItemInput> & { imagePath?: string | null; stockQuantity?: number | null; stockSource?: StockSource }): Promise<MenuItemRow | null>;
   /**
    * Deletes a menu item: for good when it was never ordered ("deleted"); one
    * past orders point at is kept for them, marked deleted and archived

@@ -61,6 +61,7 @@ export function toMenuItem(config: Pick<AppConfig, "supabaseUrl">, row: MenuItem
     stockQuantity: row.stockQuantity,
     stockSource: row.stockSource,
     stockSyncedAt: row.loyverseSyncedAt,
+    tillInStock: row.loyverseInStock,
     discountPercent: null,
     salePriceHalalas: null,
   };
@@ -80,6 +81,7 @@ export function forCustomers(item: MenuItem): MenuItem {
     ...item,
     isAvailable: item.isAvailable && stock !== 0,
     stockQuantity: stock !== null && stock <= LOW_STOCK ? stock : null,
+    tillInStock: null,
   };
 }
 

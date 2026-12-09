@@ -29,7 +29,7 @@ import {
   shopSettingsColumns,
   totalFrom,
 } from "../../src/server/data/mappers";
-import { isDiscountLive, type Discount, type NotificationPrefs, type OrderStatus, type SalesRange, type ShopSettings } from "../../src/shared/ordering";
+import { isDiscountLive, type Discount, type NotificationPrefs, type OrderStatus, type SalesRange, type ShopSettings, type StockSource } from "../../src/shared/ordering";
 import type { SavedPlace } from "../../src/shared/types";
 import type { CarDetails, SavedCar } from "../../src/shared/cars";
 import type {
@@ -211,7 +211,7 @@ export class PgliteRepository implements Repository {
     );
     return mapMenuItem(r!);
   }
-  async updateMenuItem(id: string, patch: Partial<MenuItemInput> & { imagePath?: string | null; stockQuantity?: number | null }) {
+  async updateMenuItem(id: string, patch: Partial<MenuItemInput> & { imagePath?: string | null; stockQuantity?: number | null; stockSource?: StockSource }) {
     const { sql, values } = assignments(menuItemColumns(patch), ["options"]);
     if (!sql) return this.getMenuItem(id);
     const r = await this.one(`update public.menu_items set ${sql} where id = $${values.length + 1} returning *`, [...values, id]);

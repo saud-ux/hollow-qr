@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import type { Broadcast, Discount, NotificationPrefs, Order, OrderStatus, RatingOverview, SalesRange, SalesReport, ServiceReport, ShopSettings } from "../../shared/ordering";
+import type { Broadcast, Discount, NotificationPrefs, Order, OrderStatus, RatingOverview, SalesRange, SalesReport, ServiceReport, ShopSettings, StockSource } from "../../shared/ordering";
 import { MENU_IMAGE_BUCKET, isDiscountLive } from "../../shared/ordering";
 import type { SavedPlace } from "../../shared/types";
 import type { CarDetails, SavedCar } from "../../shared/cars";
@@ -308,7 +308,7 @@ export class SupabaseRepository implements Repository {
     return mapMenuItem(data as Raw);
   }
 
-  async updateMenuItem(id: string, patch: Partial<MenuItemInput> & { imagePath?: string | null; stockQuantity?: number | null }): Promise<MenuItemRow | null> {
+  async updateMenuItem(id: string, patch: Partial<MenuItemInput> & { imagePath?: string | null; stockQuantity?: number | null; stockSource?: StockSource }): Promise<MenuItemRow | null> {
     const { data, error } = (await this.db
       .from("menu_items")
       .update(menuItemColumns(patch))
